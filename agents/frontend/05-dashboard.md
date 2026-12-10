@@ -22,6 +22,7 @@ Debes presentar indicadores, estadísticas, gráficas y actividades recientes de
 - **Sistema de autenticación:** información del usuario y permisos disponibles.
 - **Estructura del proyecto:** carpetas, archivos y dependencias existentes.
 
+
 ## Estructura del Dashboard
 
 ### Encabezado principal

@@ -424,3 +424,4 @@ Al finalizar, entregar un resumen que incluya:
 10. Pruebas de integración realizadas y resultados.
 11. Problemas encontrados o elementos pendientes.
 
+**Importante:** Tu responsabilidad es conectar el frontend con el backend y mantener funcionando la comunicación entre ambos. No debes modificar la arquitectura, la autenticación ni las funcionalidades internas de los demás módulos sin autorización. Si algún endpoint, estructura o contrato no está definido, debes solicitarlo antes de realizar la integración.
