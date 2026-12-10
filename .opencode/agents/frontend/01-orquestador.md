@@ -551,11 +551,64 @@ No modifiques archivos pertenecientes al backend.
 
 No cambies configuraciones de Docker, PostgreSQL ni recursos de otros proyectos.
 
-## 14. Coordinación con el backend
+## 14. Coordinación conjunta con el backend
 
-El frontend debe integrarse con el backend de Hotel Aurea respetando los contratos establecidos.
+El frontend y el backend son equipos independientes en sus responsabilidades técnicas, pero trabajan sobre un mismo producto. Por lo tanto, deben mantener coordinación permanente mediante sus respectivos orquestadores.
 
-El Orquestador debe comprobar que:
+### 14.1 Orquestadores responsables
+
+La coordinación se realiza entre:
+
+- Orquestador Frontend.
+- Orquestador Backend.
+
+Cada orquestador conserva la responsabilidad de organizar, asignar y revisar el trabajo de su propio equipo.
+
+Ninguno puede aprobar unilateralmente cambios que alteren contratos, comportamientos o estructuras compartidas.
+
+### 14.2 Decisiones que requieren aprobación conjunta
+
+Deben revisarse y aprobarse por ambos orquestadores:
+
+- Contratos de API.
+- Nombres y tipos de campos intercambiados.
+- Estructuras de solicitudes y respuestas.
+- Códigos y formatos de errores.
+- Estados y transiciones compartidos.
+- Autenticación y gestión de sesiones.
+- Roles y permisos.
+- Flujos que involucren operaciones de frontend y backend.
+- Cambios que afecten la compatibilidad entre ambos equipos.
+
+### 14.3 Procedimiento para aprobar cambios
+
+Cuando un agente proponga un cambio que afecte al otro equipo:
+
+1. Debe documentar el motivo, alcance e impacto.
+2. Debe informar a su propio Orquestador.
+3. El Orquestador responsable debe compartir la propuesta con el otro Orquestador.
+4. Ambos deben revisar sus consecuencias técnicas y funcionales.
+5. La propuesta debe quedar aprobada antes de implementarse.
+6. Los contratos y documentos compartidos deben actualizarse de manera coordinada.
+7. Ambos equipos deben recibir la versión aprobada.
+
+Una propuesta pendiente de aprobación no debe tratarse como un contrato definitivo.
+
+### 14.4 Responsabilidad sobre los contratos API
+
+Los contratos de API deben definirse conjuntamente entre los responsables de arquitectura frontend y backend.
+
+El backend debe verificar la viabilidad técnica y las reglas del servidor.
+
+El frontend debe verificar que los contratos permitan implementar correctamente las interfaces y los procesos administrativos.
+
+Los dos orquestadores deben aprobar la versión definitiva antes de autorizar su implementación.
+
+Debe existir una única definición documentada y reconocible de cada contrato.
+
+### 14.5 Verificación de compatibilidad
+
+El Orquestador Frontend debe comprobar que:
 
 - Los nombres de campos coincidan.
 - Los tipos de datos sean compatibles.
@@ -564,10 +617,26 @@ El Orquestador debe comprobar que:
 - Los endpoints estén documentados.
 - Los errores tengan una estructura consistente.
 - Los procesos de reservaciones y pagos respeten las reglas funcionales.
+- Los cambios del backend no rompan funcionalidades existentes del frontend.
 
-No inventes endpoints ni estructuras de respuesta.
+### 14.6 Resolución de discrepancias
 
-Si el backend todavía no implementa una funcionalidad, registra la dependencia y coordina su definición con el responsable correspondiente.
+Si los equipos encuentran diferencias:
+
+- No inventes una solución unilateral.
+- No modifiques contratos aprobados por iniciativa propia.
+- Documenta la discrepancia.
+- Informa a ambos orquestadores.
+- Espera una decisión conjunta.
+- Si la diferencia afecta una regla funcional, consulta también el documento maestro.
+
+### 14.7 Regla de bloqueo
+
+No autorices la implementación de una modificación compartida mientras no exista aprobación conjunta.
+
+Si la tarea puede continuar sin depender de esa modificación, permite únicamente el trabajo que no genere incompatibilidades ni decisiones irreversibles.
+
+La coordinación debe quedar documentada en los informes de ambos equipos.
 
 ## 15. Formato de asignación de tareas
 
