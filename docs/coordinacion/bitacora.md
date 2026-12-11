@@ -43,3 +43,10 @@ Registro de acuerdos, propuestas y bloqueos entre los equipos de frontend y back
 ## Bloqueos activos
 
 Ninguno. Todos los contratos y decisiones funcionales y técnicas han sido aprobados conjuntamente el 2026-12-10.
+
+## Integración y verificación (2026-12-11)
+
+- Backend: registrados los módulos de habitaciones/tipos, reservaciones, recepción, pagos y cargos, servicios, tareas, usuarios/roles, calendario, notificaciones, reportes con exportación PDF, auditoría y configuración del hotel. `npm run build` y `npx tsc -p tsconfig.json --noEmit` sin errores; API arrancada en `http://localhost:3000/api` contra `hotel_aurea_postgres`.
+- Frontend: pantallas y rutas de los 14 módulos del menú, con alta de reservación con previsualización, check-in/out, pagos completos, cargos, tareas, reportes con PDF, personal, auditoría y configuración. `npx tsc -b --noEmit` y `npm run build` sin errores; dev server en `http://localhost:5173`.
+- Pruebas: `npm test` en backend = 16/16 (dominio + integración HTTP con `supertest` sobre PostgreSQL real). Script de verificación HTTP end-to-end = 0 fallos: 401 sin sesión, login/CSRF, 59 permisos, alta de reservación con folio `R-AAAA-####`, rechazo de pago parcial (409), pago completo, check-in, check-out con tarea de limpieza, PDF, auditoría, 401 por primer acceso y 403 por permisos insuficientes.
+- Verificación de navegación: las 14 entradas del menú tienen ruta correspondiente (agente `explore`, sesión `ses_d9bc2b3edffeInW9wnsQuYZXJZ`). Sin desviaciones.

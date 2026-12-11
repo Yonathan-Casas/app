@@ -518,7 +518,7 @@ export class ReservacionesService {
     if (estado === ESTADOS_HABITACION.EN_MANTENIMIENTO || estado === ESTADOS_HABITACION.EN_LIMPIEZA) {
       throw DomainError.disponibilidadInsuficiente(
         'HABITACION_NO_DISPONIBLE',
-        `La habitación está en ${estado.toLowerCase()}.`,
+        `La habitación tiene el estado «${estado}».`,
       )
     }
 

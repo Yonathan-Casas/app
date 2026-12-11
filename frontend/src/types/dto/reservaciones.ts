@@ -72,6 +72,8 @@ export interface DesgloseApi {
 /** DTO de `Reservacion` en listados y respuestas generales. */
 export interface ReservacionApi {
   id: IdentificadorApi
+  /** Folio legible `R-AAAA-####` asignado por el backend. */
+  folio?: string
   huespedId: IdentificadorApi
   habitacionId: IdentificadorApi
   fechaEntrada: FechaApi
