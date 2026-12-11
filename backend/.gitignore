@@ -1,0 +1,26 @@
+# Dependencias
+node_modules/
+
+# Compilados
+dist/
+coverage/
+*.tsbuildinfo
+
+# Variables de entorno: nunca versionar credenciales reales
+.env
+.env.*
+!.env.example
+
+# Cliente Prisma generado (se regenera con `prisma generate`)
+src/generated/
+
+# Pruebas y temporales
+test-results/
+*.log
+.tmp/
+
+# Sistema operativo / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

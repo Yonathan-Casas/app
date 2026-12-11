@@ -1,0 +1,523 @@
+// Esquema de persistencia de Hotel Aurea.
+// Fuente funcional: arquitectura-hotel-aurea.md (secciones 5.1 y 6-19) e
+// informe aprobado docs/coordinacion/propuestas/backend-modelo-datos.md.
+//
+// Convenciones:
+// - Modelos Prisma en PascalCase sin acentos; tablas en snake_case español.
+// - Campos TypeScript en camelCase español; columnas en snake_case.
+// - Importes monetarios: Decimal(12,2). Nunca Float.
+// - Fechas de calendario: @db.Date (sin hora).
+// - Instantes (creación, pagos, auditoría): @db.Timestamptz(3). Se almacenan
+//   en UTC y se presentan con el desfase de America/Mexico_City.
+// - Estados oficiales: valores del enum mapeados con @map al texto exacto del
+//   documento maestro (sección 5.1). La API expone el texto mapeado.
+// - Conservación histórica: las claves foráneas usan onDelete/onUpdate
+//   Restrict. No hay borrado en cascada de información histórica.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Enums oficiales
+// ---------------------------------------------------------------------------
+
+/// Estados oficiales de una reservación (documento maestro, sección 5.1).
+enum EstadoReservacion {
+  PENDIENTE_DE_LLEGADA @map("Pendiente de llegada")
+  EN_ESTANCIA          @map("En estancia")
+  FINALIZADA           @map("Finalizada")
+  CANCELADA            @map("Cancelada")
+}
+
+/// Estados operativos de una habitación física (documento maestro, sección 5.1).
+enum EstadoHabitacion {
+  DISPONIBLE       @map("Disponible")
+  OCUPADA          @map("Ocupada")
+  EN_LIMPIEZA      @map("En limpieza")
+  EN_MANTENIMIENTO @map("En mantenimiento")
+}
+
+/// Estados de una tarea de limpieza o mantenimiento (sección 5.1).
+enum EstadoTarea {
+  PENDIENTE  @map("Pendiente")
+  EN_PROCESO @map("En proceso")
+  COMPLETADA @map("Completada")
+}
+
+/// Modalidades de cobro de servicios adicionales (sección 12).
+enum ModalidadServicio {
+  POR_PERSONA    @map("Por persona")
+  POR_NOCHE      @map("Por noche")
+  POR_HABITACION @map("Por habitación")
+  POR_SOLICITUD  @map("Por solicitud")
+}
+
+/// Tipo de operación de una tarea (sección 13).
+enum TipoOperacion {
+  LIMPIEZA      @map("Limpieza")
+  MANTENIMIENTO @map("Mantenimiento")
+}
+
+/// Perfiles iniciales de empleado (sección 6). Conjunto cerrado.
+enum Perfil {
+  ADMINISTRADOR  @map("Administrador")
+  RECEPCIONISTA  @map("Recepcionista")
+  LIMPIEZA       @map("Limpieza")
+  MANTENIMIENTO  @map("Mantenimiento")
+}
+
+/// Métodos de pago aprobados 2026-12-10 (registro manual en recepción).
+/// La bitácora fija la cuarta etiqueta como «Transferencia»; se alinea con
+/// `src/domain/common/estados-oficiales.ts` (catálogo de dominio).
+enum MetodoPago {
+  EFECTIVO           @map("Efectivo")
+  TARJETA_DE_DEBITO  @map("Tarjeta de débito")
+  TARJETA_DE_CREDITO @map("Tarjeta de crédito")
+  TRANSFERENCIA      @map("Transferencia")
+}
+
+/// Efecto de una personalización de permiso sobre el permiso del rol.
+enum EfectoPermiso {
+  CONCEDER
+  REVOCAR
+}
+
+/// Categorías de aviso interno (documento maestro, sección 16; contrato API).
+enum TipoNotificacion {
+  LLEGADA_DEL_DIA               @map("Llegada del día")
+  SALIDA_PENDIENTE              @map("Salida pendiente")
+  HABITACION_REQUIERE_LIMPIEZA  @map("Habitación que requiere limpieza")
+  MANTENIMIENTO_PENDIENTE       @map("Mantenimiento pendiente")
+  RESERVACION_PROXIMA           @map("Reservación próxima")
+}
+
+// ---------------------------------------------------------------------------
+// Usuarios, roles y permisos
+// ---------------------------------------------------------------------------
+
+/// Perfil o puesto de empleado. Un rol agrupa permisos por defecto.
+model Rol {
+  id           Int      @id @default(autoincrement())
+  nombre       Perfil   @unique
+  descripcion  String?  @db.VarChar(255)
+  activo       Boolean  @default(true)
+  creadoEn     DateTime @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn DateTime @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  usuarios Usuario[]
+  permisos RolPermiso[]
+
+  @@map("roles")
+}
+
+/// Clave de permiso con forma `modulo.accion` (propuesta backend-permisos.md).
+model Permiso {
+  id           Int      @id @default(autoincrement())
+  clave        String   @unique @db.VarChar(100)
+  descripcion  String   @db.VarChar(255)
+  activo       Boolean  @default(true)
+  creadoEn     DateTime @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn DateTime @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  roles    RolPermiso[]
+  usuarios UsuarioPermiso[]
+
+  @@map("permisos")
+}
+
+/// Permisos por defecto de cada perfil (muchos a muchos).
+model RolPermiso {
+  rolId     Int      @map("rol_id")
+  permisoId Int      @map("permiso_id")
+  creadoEn  DateTime @default(now()) @db.Timestamptz(3) @map("creado_en")
+
+  rol     Rol     @relation(fields: [rolId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  permiso Permiso @relation(fields: [permisoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([rolId, permisoId])
+  @@index([permisoId])
+  @@map("rol_permiso")
+}
+
+/// Personalización de permisos por usuario sobre los de su rol.
+model UsuarioPermiso {
+  usuarioId Int           @map("usuario_id")
+  permisoId Int           @map("permiso_id")
+  efecto    EfectoPermiso
+  creadoEn  DateTime      @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn DateTime  @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  permiso Permiso @relation(fields: [permisoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([usuarioId, permisoId])
+  @@index([permisoId])
+  @@map("usuario_permiso")
+}
+
+/// Cuenta de acceso de un empleado. Los huéspedes no tienen cuenta.
+/// Nunca guarda contraseña en texto plano (solo hash scrypt).
+model Usuario {
+  id                    Int      @id @default(autoincrement())
+  nombreCompleto        String   @db.VarChar(150) @map("nombre_completo")
+  nombreUsuario         String   @unique @db.VarChar(60) @map("nombre_usuario")
+  correoElectronico     String?  @db.VarChar(150) @map("correo_electronico")
+  hashContrasena        String   @db.VarChar(255) @map("hash_contrasena")
+  debeCambiarContrasena Boolean  @default(true) @map("debe_cambiar_contrasena")
+  activo                Boolean  @default(true)
+  rolId                 Int      @map("rol_id")
+  creadoEn              DateTime @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn         DateTime @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  rol                    Rol                    @relation(fields: [rolId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sesiones               Sesion[]
+  permisosPersonalizados UsuarioPermiso[]
+  reservacionesCreadas   Reservacion[]          @relation("ReservacionCreadaPor")
+  pagosRegistrados       Pago[]                 @relation("PagoRegistradoPor")
+  cargosRegistrados      CargoAdicional[]       @relation("CargoRegistradoPor")
+  tareasCreadas          Tarea[]                @relation("TareaCreadaPor")
+  tareasAsignadas        Tarea[]                @relation("TareaResponsable")
+  historialReservaciones HistorialReservacion[]
+  auditorias             RegistroAuditoria[]
+  notificaciones         Notificacion[]
+  checkIns               Estancia[]             @relation("EstanciaCheckIn")
+  checkOuts              Estancia[]             @relation("EstanciaCheckOut")
+
+  @@index([rolId])
+  @@map("usuarios")
+}
+
+/// Sesión opaca revocable. Expira por 30 minutos de inactividad.
+model Sesion {
+  id              Int       @id @default(autoincrement())
+  usuarioId       Int       @map("usuario_id")
+  tokenHash       String    @unique @db.VarChar(255) @map("token_hash")
+  creadaEn        DateTime  @default(now()) @db.Timestamptz(3) @map("creada_en")
+  ultimaActividad DateTime  @default(now()) @db.Timestamptz(3) @map("ultima_actividad")
+  expiraEn        DateTime  @db.Timestamptz(3) @map("expira_en")
+  revocadaEn      DateTime? @db.Timestamptz(3) @map("revocada_en")
+  actualizadoEn   DateTime  @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([usuarioId])
+  @@index([expiraEn])
+  @@map("sesiones")
+}
+
+// ---------------------------------------------------------------------------
+// Huéspedes y habitaciones
+// ---------------------------------------------------------------------------
+
+/// Huésped sin credenciales de acceso. Sin unicidad en teléfono/correo/documento
+/// (no existe regla aprobada de duplicados).
+model Huesped {
+  id              Int      @id @default(autoincrement())
+  nombreCompleto  String   @db.VarChar(150) @map("nombre_completo")
+  telefono        String   @db.VarChar(30)
+  correo          String?  @db.VarChar(150)
+  tipoDocumento   String?  @db.VarChar(50) @map("tipo_documento")
+  numeroDocumento String?  @db.VarChar(60) @map("numero_documento")
+  creadoEn        DateTime @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn   DateTime @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  reservaciones Reservacion[]
+
+  @@index([nombreCompleto])
+  @@index([telefono])
+  @@index([numeroDocumento])
+  @@map("huespedes")
+}
+
+/// Tipo o categoría de habitación. La tarifa puede cambiar; las reservaciones
+/// confirmadas conservan su precio acordado.
+model TipoHabitacion {
+  id              Int      @id @default(autoincrement())
+  nombre          String   @unique @db.VarChar(100)
+  descripcion     String?  @db.VarChar(500)
+  capacidadMaxima Int      @map("capacidad_maxima")
+  tarifaNoche     Decimal  @db.Decimal(12, 2) @map("tarifa_noche")
+  caracteristicas Json?
+  activo          Boolean  @default(true)
+  creadoEn        DateTime @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn   DateTime @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  habitaciones Habitacion[]
+
+  @@map("tipos_habitacion")
+}
+
+/// Habitación física. Pertenece a un tipo y tiene estado operativo propio.
+model Habitacion {
+  id              Int             @id @default(autoincrement())
+  numero          String          @unique @db.VarChar(20)
+  tipoHabitacionId Int            @map("tipo_habitacion_id")
+  estadoOperativo EstadoHabitacion @default(DISPONIBLE) @map("estado_operativo")
+  creadoEn        DateTime        @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn   DateTime        @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  tipoHabitacion TipoHabitacion @relation(fields: [tipoHabitacionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reservaciones  Reservacion[]
+  tareas         Tarea[]
+
+  @@index([estadoOperativo])
+  @@index([tipoHabitacionId])
+  @@map("habitaciones")
+}
+
+// ---------------------------------------------------------------------------
+// Reservaciones y estancias
+// ---------------------------------------------------------------------------
+
+/// Reservación registrada manualmente. Una habitación física por reservación.
+/// Las canceladas no se eliminan.
+model Reservacion {
+  id                      Int               @id @default(autoincrement())
+  folio                   String            @unique @db.VarChar(20)
+  huespedId               Int               @map("huesped_id")
+  habitacionId            Int               @map("habitacion_id")
+  fechaEntrada            DateTime          @db.Date @map("fecha_entrada")
+  fechaSalida             DateTime          @db.Date @map("fecha_salida")
+  cantidadHuespedes       Int               @map("cantidad_huespedes")
+  tarifaPorNocheAcordada  Decimal           @db.Decimal(12, 2) @map("tarifa_por_noche_acordada")
+  totalAcordado           Decimal           @db.Decimal(12, 2) @map("total_acordado")
+  estado                  EstadoReservacion @default(PENDIENTE_DE_LLEGADA)
+  motivoCancelacion       String?           @db.VarChar(500) @map("motivo_cancelacion")
+  canceladaEn             DateTime?         @db.Timestamptz(3) @map("cancelada_en")
+  creadaPorId             Int               @map("creada_por_id")
+  creadoEn                DateTime          @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn           DateTime          @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  huesped   Huesped @relation(fields: [huespedId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  habitacion Habitacion @relation(fields: [habitacionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creadaPor Usuario @relation("ReservacionCreadaPor", fields: [creadaPorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  servicios ServicioAplicadoReservacion[]
+  pagos     Pago[]
+  cargos    CargoAdicional[]
+  estancia  Estancia?
+  historial HistorialReservacion[]
+
+  @@index([fechaEntrada, fechaSalida])
+  @@index([estado])
+  @@index([habitacionId, fechaEntrada, fechaSalida])
+  @@index([huespedId])
+  @@index([creadaPorId])
+  @@map("reservaciones")
+}
+
+/// Servicio adicional aplicado a una reservación. Conserva nombre, modalidad y
+/// precio acordados aunque el catálogo cambie o se desactive.
+model ServicioAplicadoReservacion {
+  id             Int               @id @default(autoincrement())
+  reservacionId  Int               @map("reservacion_id")
+  servicioId     Int               @map("servicio_id")
+  nombreServicio String            @db.VarChar(150) @map("nombre_servicio")
+  modalidadCobro ModalidadServicio @map("modalidad_cobro")
+  cantidad       Int
+  precioAcordado Decimal           @db.Decimal(12, 2) @map("precio_acordado")
+  importe        Decimal           @db.Decimal(12, 2)
+  creadoEn       DateTime          @default(now()) @db.Timestamptz(3) @map("creado_en")
+
+  reservacion Reservacion     @relation(fields: [reservacionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  servicio    ServicioAdicional @relation(fields: [servicioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([reservacionId])
+  @@index([servicioId])
+  @@map("reservacion_servicios")
+}
+
+/// Catálogo de servicios adicionales. Se desactiva, nunca se elimina.
+model ServicioAdicional {
+  id           Int               @id @default(autoincrement())
+  nombre       String            @db.VarChar(150)
+  descripcion  String?           @db.VarChar(500)
+  precio       Decimal           @db.Decimal(12, 2)
+  modalidad    ModalidadServicio
+  activo       Boolean           @default(true)
+  creadoEn     DateTime          @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn DateTime         @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  aplicados ServicioAplicadoReservacion[]
+
+  @@index([activo])
+  @@map("servicios")
+}
+
+/// Hechos reales de check-in / check-out y responsables. Una por reservación.
+model Estancia {
+  id                Int       @id @default(autoincrement())
+  reservacionId     Int       @unique @map("reservacion_id")
+  checkInEn         DateTime  @db.Timestamptz(3) @map("check_in_en")
+  checkOutEn        DateTime? @db.Timestamptz(3) @map("check_out_en")
+  usuarioCheckInId  Int       @map("usuario_check_in_id")
+  usuarioCheckOutId Int?      @map("usuario_check_out_id")
+  creadoEn          DateTime  @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn     DateTime  @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  reservacion     Reservacion @relation(fields: [reservacionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuarioCheckIn  Usuario     @relation("EstanciaCheckIn", fields: [usuarioCheckInId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuarioCheckOut Usuario?    @relation("EstanciaCheckOut", fields: [usuarioCheckOutId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([usuarioCheckInId])
+  @@index([usuarioCheckOutId])
+  @@map("estancias")
+}
+
+/// Historial de modificaciones y cancelaciones de una reservación. Solo inserción.
+model HistorialReservacion {
+  id                Int      @id @default(autoincrement())
+  reservacionId     Int      @map("reservacion_id")
+  descripcion       String   @db.VarChar(500)
+  valoresAnteriores Json?    @map("valores_anteriores")
+  valoresNuevos     Json?    @map("valores_nuevos")
+  fechaHora         DateTime @default(now()) @db.Timestamptz(3) @map("fecha_hora")
+  usuarioId         Int      @map("usuario_id")
+  creadoEn          DateTime @default(now()) @db.Timestamptz(3) @map("creado_en")
+
+  reservacion Reservacion @relation(fields: [reservacionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuario     Usuario     @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([reservacionId, fechaHora])
+  @@index([usuarioId])
+  @@map("historial_reservaciones")
+}
+
+// ---------------------------------------------------------------------------
+// Pagos y cargos
+// ---------------------------------------------------------------------------
+
+/// Pago completo registrado en recepción. Sin anticipos ni parciales.
+model Pago {
+  id                  Int        @id @default(autoincrement())
+  reservacionId       Int        @map("reservacion_id")
+  importe             Decimal    @db.Decimal(12, 2)
+  fechaHora           DateTime   @default(now()) @db.Timestamptz(3) @map("fecha_hora")
+  usuarioResponsableId Int       @map("usuario_responsable_id")
+  metodoPago          MetodoPago @map("metodo_pago")
+  creadoEn            DateTime   @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn       DateTime   @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  reservacion        Reservacion @relation(fields: [reservacionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuarioResponsable Usuario     @relation("PagoRegistradoPor", fields: [usuarioResponsableId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([reservacionId])
+  @@index([fechaHora])
+  @@index([usuarioResponsableId])
+  @@map("pagos")
+}
+
+/// Cargo extraordinario asociado a una reservación (historial económico).
+model CargoAdicional {
+  id             Int      @id @default(autoincrement())
+  reservacionId  Int      @map("reservacion_id")
+  descripcion    String   @db.VarChar(500)
+  importe        Decimal  @db.Decimal(12, 2)
+  fechaHora      DateTime @default(now()) @db.Timestamptz(3) @map("fecha_hora")
+  usuarioId      Int      @map("usuario_id")
+  creadoEn       DateTime @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn  DateTime @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  reservacion Reservacion @relation(fields: [reservacionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuario     Usuario     @relation("CargoRegistradoPor", fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([reservacionId])
+  @@index([fechaHora])
+  @@map("cargos_extraordinarios")
+}
+
+// ---------------------------------------------------------------------------
+// Tareas de limpieza y mantenimiento
+// ---------------------------------------------------------------------------
+
+/// Tarea asignable a un empleado. El check-out genera una tarea de limpieza.
+model Tarea {
+  id             Int            @id @default(autoincrement())
+  habitacionId   Int            @map("habitacion_id")
+  tipoOperacion  TipoOperacion  @map("tipo_operacion")
+  responsableId  Int?           @map("responsable_id")
+  fecha          DateTime       @db.Date
+  observaciones  String?        @db.VarChar(1000)
+  estado         EstadoTarea    @default(PENDIENTE)
+  creadaPorId    Int            @map("creada_por_id")
+  completadaEn   DateTime?      @db.Timestamptz(3) @map("completada_en")
+  creadoEn       DateTime       @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn  DateTime       @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  habitacion Habitacion @relation(fields: [habitacionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  responsable Usuario?  @relation("TareaResponsable", fields: [responsableId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creadaPor  Usuario    @relation("TareaCreadaPor", fields: [creadaPorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([habitacionId, estado])
+  @@index([responsableId, estado])
+  @@index([fecha])
+  @@map("tareas")
+}
+
+// ---------------------------------------------------------------------------
+// Notificaciones, auditoría y configuración
+// ---------------------------------------------------------------------------
+
+/// Aviso interno persistido. Los avisos respetan los permisos de cada puesto.
+model Notificacion {
+  id           Int              @id @default(autoincrement())
+  tipo         TipoNotificacion
+  titulo       String           @db.VarChar(150)
+  detalle      String?          @db.VarChar(500)
+  fechaHora    DateTime         @default(now()) @db.Timestamptz(3) @map("fecha_hora")
+  leida        Boolean          @default(false)
+  usuarioId    Int?             @map("usuario_id")
+  creadoEn     DateTime         @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn DateTime        @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  usuario Usuario? @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([usuarioId, leida])
+  @@index([fechaHora])
+  @@map("notificaciones")
+}
+
+/// Evento de auditoría. Solo inserción: sin actualización ni eliminación.
+model RegistroAuditoria {
+  id           Int      @id @default(autoincrement())
+  usuarioId    Int?     @map("usuario_id")
+  accion       String   @db.VarChar(100)
+  descripcion  String   @db.VarChar(1000)
+  entidad      String   @db.VarChar(60)
+  entidadId    Int?     @map("entidad_id")
+  fechaHora    DateTime @default(now()) @db.Timestamptz(3) @map("fecha_hora")
+  detalles     Json?
+  creadoEn     DateTime @default(now()) @db.Timestamptz(3) @map("creado_en")
+
+  usuario Usuario? @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([fechaHora])
+  @@index([usuarioId])
+  @@index([entidad, entidadId])
+  @@map("auditoria")
+}
+
+/// Configuración del hotel: un solo registro (id = 1).
+model ConfiguracionHotel {
+  id            Int      @id @default(autoincrement())
+  nombre        String   @db.VarChar(150)
+  logotipoRuta  String?  @db.VarChar(255) @map("logotipo_ruta")
+  direccion     String?  @db.VarChar(255)
+  telefono      String?  @db.VarChar(30)
+  correo        String?  @db.VarChar(150)
+  moneda        String   @default("MXN") @db.VarChar(3)
+  horaCheckIn   String?  @db.VarChar(5) @map("hora_check_in")
+  horaCheckOut  String?  @db.VarChar(5) @map("hora_check_out")
+  idioma        String   @default("es") @db.VarChar(5)
+  zonaHoraria   String   @default("America/Mexico_City") @db.VarChar(60) @map("zona_horaria")
+  creadoEn      DateTime @default(now()) @db.Timestamptz(3) @map("creado_en")
+  actualizadoEn DateTime @updatedAt @db.Timestamptz(3) @map("actualizado_en")
+
+  @@map("configuracion_hotel")
+}

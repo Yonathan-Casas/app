@@ -1,0 +1,188 @@
+/*
+ * Estilos base del sistema visual de Hotel Aurea.
+ * Solo contiene lo que las utilidades de Tailwind no resuelven:
+ * fondo tipográfico global, foco estandarizado, cifras tabulares,
+ * movimiento reducido y utilidades de token que Tailwind no genera.
+ *
+ * Fuente: docs/frontend/diseno/01-tokens.md y 03-componentes.md.
+ */
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-fg-strong);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    font-weight: var(--text-body--font-weight);
+    min-height: 100svh;
+  }
+
+  ::selection {
+    background-color: var(--color-gold-200);
+    color: var(--color-ink-900);
+  }
+
+  /* Variaciones ópticas de Material Symbols (03-componentes.md §28). */
+  .material-symbols-outlined {
+    font-variation-settings:
+      'FILL' 0,
+      'wght' 400,
+      'GRAD' 0,
+      'opsz' 24;
+  }
+
+  /* Movimiento reducido (01-tokens.md §6.4). */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 1ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 1ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/*
+ * Ajustes tipográficos por tamaño de pantalla (01-tokens.md §3.3).
+ * Se redefinen las variables del tema; las utilidades `text-*` las consumen
+ * mediante var(), así que el cambio de tamaño es global y coherente.
+ * Los estilos sin capa ganan a los declarados dentro de @layer theme.
+ */
+@media (min-width: 48rem) {
+  :root {
+    --text-display: 2rem;
+    --text-h1: 1.625rem;
+    --text-h2: 1.25rem;
+    --text-h3: 1.125rem;
+    --text-metric: 1.875rem;
+    --text-metric-lg: 2.25rem;
+  }
+}
+
+@media (min-width: 64rem) {
+  :root {
+    --text-display: 2.25rem;
+    --text-h1: 1.75rem;
+    --text-h2: 1.375rem;
+    --text-h3: 1.125rem;
+    --text-metric: 2rem;
+    --text-metric-lg: 2.5rem;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Foco visible estandarizado (implementación única)                  */
+/* ------------------------------------------------------------------ */
+.ha-focus-ring:focus {
+  outline: none;
+}
+
+.ha-focus-ring:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: inherit;
+}
+
+.ha-dark .ha-focus-ring:focus-visible {
+  outline-color: var(--color-focus-inverse);
+}
+
+/* Cifras tabulares para tablas, importes, fechas y métricas. */
+.ha-numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Fila de pestañas: desplazamiento horizontal sin barra visible (03-componentes §15). */
+.ha-scroll-x-oculto {
+  scrollbar-width: none;
+}
+
+.ha-scroll-x-oculto::-webkit-scrollbar {
+  display: none;
+}
+
+/* Barra de acciones fija al pie en móvil: respeta el área segura (§10). */
+@media (max-width: 767.98px) {
+  .ha-pb-area-segura {
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* Duraciones de Animate.css sin crear animaciones propias (01-tokens.md §6.4). */
+.ha-anim-overlay {
+  --animate-duration: 180ms;
+}
+
+.ha-anim-modal {
+  --animate-duration: 240ms;
+}
+
+.ha-anim-toast {
+  --animate-duration: 240ms;
+}
+
+/* ------------------------------------------------------------------ */
+/* Utilidades de token que Tailwind no genera                         */
+/* ------------------------------------------------------------------ */
+@utility duration-instant {
+  transition-duration: var(--duration-instant);
+}
+
+@utility duration-fast {
+  transition-duration: var(--duration-fast);
+}
+
+@utility duration-base {
+  transition-duration: var(--duration-base);
+}
+
+@utility duration-slow {
+  transition-duration: var(--duration-slow);
+}
+
+@utility duration-slower {
+  transition-duration: var(--duration-slower);
+}
+
+@utility z-base {
+  z-index: var(--z-base);
+}
+
+@utility z-sticky {
+  z-index: var(--z-sticky);
+}
+
+@utility z-header {
+  z-index: var(--z-header);
+}
+
+@utility z-sidebar {
+  z-index: var(--z-sidebar);
+}
+
+@utility z-overlay {
+  z-index: var(--z-overlay);
+}
+
+@utility z-drawer {
+  z-index: var(--z-drawer);
+}
+
+@utility z-modal {
+  z-index: var(--z-modal);
+}
+
+@utility z-toast {
+  z-index: var(--z-toast);
+}
+
+@utility z-tooltip {
+  z-index: var(--z-tooltip);
+}
